@@ -173,9 +173,8 @@ class MusicQueue:
         await self.items.put(track)
 
     def prepend(self, track: Track) -> None:
-        self.items._queue.appendleft(track)
-        self.items._unfinished_tasks += 1
-        self.items._finished.clear()
+        self.items.put_nowait(track)
+        self.items._queue.rotate(1)
 
     async def get(self) -> Track:
         return await self.items.get()
@@ -462,6 +461,9 @@ class MusicCog(commands.Cog):
         sound_path = Path(__file__).resolve().parent.parent / sound_relative
         if not sound_path.exists():
             print(f"Entrance sound not found: {sound_path}")
+            return
+
+        if state.current and state.current.title.startswith("entrance:"):
             return
 
         entrance_track = Track(
