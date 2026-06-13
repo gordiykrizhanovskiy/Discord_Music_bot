@@ -116,8 +116,38 @@ class GuildMusicState:
 class MusicCog(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
-        self.ytdl = yt_dlp.YoutubeDL(YTDL_FORMAT_OPTIONS)
+        self.ytdl = yt_dlp.YoutubeDL(self.build_ytdl_options())
         self.states: dict[int, GuildMusicState] = {}
+
+    def build_ytdl_options(self) -> dict[str, Any]:
+        options = dict(YTDL_FORMAT_OPTIONS)
+
+        cookie_file = os.getenv("YTDLP_COOKIE_FILE")
+        if cookie_file:
+            options["cookiefile"] = cookie_file
+
+        browser_spec = os.getenv("YTDLP_COOKIES_FROM_BROWSER")
+        if browser_spec:
+            options["cookiesfrombrowser"] = tuple(part for part in browser_spec.split(":") if part)
+
+        return options
+
+    def humanize_ytdlp_error(self, message: str) -> str:
+        if (
+            "Sign in to confirm you" in message
+            or "Use --cookies-from-browser or --cookies" in message
+            or "confirm your age" in message
+            or "age-restricted" in message
+        ):
+            return (
+                "YouTube требует авторизацию для этого трека. Добавь `cookies.txt` от своего "
+                "аккаунта и укажи `YTDLP_COOKIE_FILE=/path/to/cookies.txt` в `.env`."
+            )
+
+        if "The requested site is known to use DRM protection" in message:
+            return "Этот источник защищен DRM, бот не сможет его воспроизвести."
+
+        return message
 
     def cog_unload(self) -> None:
         for state in self.states.values():
@@ -170,7 +200,10 @@ class MusicCog(commands.Cog):
 
     async def extract_track(self, query: str, requested_by: str) -> Track:
         loop = asyncio.get_running_loop()
-        data = await loop.run_in_executor(None, lambda: self.ytdl.extract_info(query, download=False))
+        try:
+            data = await loop.run_in_executor(None, lambda: self.ytdl.extract_info(query, download=False))
+        except yt_dlp.utils.DownloadError as error:
+            raise commands.CommandError(self.humanize_ytdlp_error(str(error))) from error
 
         if "entries" in data:
             data = data["entries"][0]
