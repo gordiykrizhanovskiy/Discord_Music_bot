@@ -22,7 +22,7 @@ YTDL_FORMAT_OPTIONS: dict[str, Any] = {
     "format": "bestaudio/best",
     "noplaylist": True,
     "quiet": True,
-    "default_search": "ytsearch",
+    "default_search": "ytsearch1",
     "source_address": "0.0.0.0",
     "skip_download": True,
 }
@@ -266,6 +266,8 @@ class MusicCog(commands.Cog):
         options = dict(YTDL_FORMAT_OPTIONS)
 
         cookie_file = os.getenv("YTDLP_COOKIE_FILE")
+        if not cookie_file and Path("/app/cookies.txt").is_file():
+            cookie_file = "/app/cookies.txt"
         if cookie_file:
             options["cookiefile"] = cookie_file
 
@@ -275,6 +277,23 @@ class MusicCog(commands.Cog):
 
         return options
 
+    def cookie_status(self) -> str:
+        cookie_file = os.getenv("YTDLP_COOKIE_FILE")
+        if not cookie_file and Path("/app/cookies.txt").is_file():
+            cookie_file = "/app/cookies.txt"
+        if not cookie_file:
+            return "not_configured"
+        path = Path(cookie_file)
+        if not path.is_file():
+            return "missing"
+        try:
+            first_line = path.read_text(encoding="utf-8", errors="replace").splitlines()[0]
+        except (OSError, IndexError):
+            return "invalid"
+        if first_line not in {"# HTTP Cookie File", "# Netscape HTTP Cookie File"}:
+            return "invalid"
+        return "ready"
+
     def humanize_ytdlp_error(self, message: str) -> str:
         if (
             "Sign in to confirm you" in message
@@ -282,10 +301,14 @@ class MusicCog(commands.Cog):
             or "confirm your age" in message
             or "age-restricted" in message
         ):
-            return (
-                "YouTube требует авторизацию для этого трека. Добавь `cookies.txt` от своего "
-                "аккаунта и укажи `YTDLP_COOKIE_FILE=/app/secrets/cookies.txt` в `.env`."
-            )
+            status = self.cookie_status()
+            if status == "not_configured":
+                return "YouTube запросил авторизацию. Переменная `YTDLP_COOKIE_FILE` не задана."
+            if status == "missing":
+                return "YouTube запросил авторизацию, но файл из `YTDLP_COOKIE_FILE` не найден в контейнере."
+            if status == "invalid":
+                return "Cookie-файл пуст или не в Netscape/Mozilla-формате."
+            return "YouTube отклонил cookies: скорее всего, они устарели. Экспортируй их заново."
 
         if "The requested site is known to use DRM protection" in message:
             return "Этот источник защищён DRM, бот не сможет его воспроизвести."
